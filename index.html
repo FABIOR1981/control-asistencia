@@ -133,10 +133,46 @@
   .selector-meses legend { padding:0; margin-bottom:8px; font-weight:600; }
   .selector-meses label { display:flex; align-items:center; gap:6px; }
 
+  .hojas { overflow-x:auto; padding-bottom:8px; }
+  .hoja { width:210mm; min-height:297mm; margin:0 auto 20px; padding:12mm 13mm; background:#fff; color:var(--tinta); font-size:10px; line-height:1.3; box-shadow:0 1px 4px rgba(19,38,43,.2); -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .hoja-cab { display:flex; justify-content:space-between; align-items:flex-end; padding-bottom:6px; border-bottom:2px solid var(--tinta); }
+  .hoja-cab h2 { margin:0; font-size:18px; letter-spacing:-.01em; }
+  .hoja-cab p { margin:0; color:var(--apagado); text-align:right; }
+  .ficha { display:grid; grid-template-columns:1.6fr 1fr 1.2fr; gap:0 12px; margin:8px 0 0; }
+  .ficha dt { color:var(--apagado); font-size:9px; }
+  .ficha dd { margin:0 0 4px; font-weight:600; }
+  .franja { display:grid; grid-template-columns:1.3fr 1fr 1fr 1.7fr; gap:12px; align-items:end; margin:8px 0 10px; padding:8px 0; border-bottom:1px solid var(--linea); }
+  .franja small { display:block; color:var(--apagado); font-size:9px; }
+  .franja b { font-size:14px; }
+  .franja .grande { font-size:28px; font-weight:700; letter-spacing:-.03em; line-height:1; }
+  .franja .conteo { margin:0; gap:2px 10px; font-size:10px; }
+  .hoja h3 { margin:10px 0 4px; font-size:11px; }
+  .hoja table { table-layout:fixed; font-size:9.5px; }
+  .hoja th { padding:3px 5px; font-size:9px; }
+  .hoja td { padding:1.5px 5px; border-bottom:1px solid #E3EAEC; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .hoja tbody tr:hover td { background:none; }
+  .hoja tr.finde td { background:#F1F4F5; color:#8A979C; }
+  .hoja tr.bajo td { background:#FFF3D6; }
+  .hoja tr.critico td, .hoja tr.marca td, .hoja tr.sinreg td { background:#FBE1E6; }
+  .hoja tr.revisar td { background:#E9EBFB; }
+  .hoja tr.feriado td { color:var(--apagado); }
+  .hoja tr.semanal td { background:#F3F6F6; border-top:1px solid var(--tinta); font-weight:600; }
+  .hoja tr.mensual td { border-top:2px solid var(--tinta); border-bottom:2px solid var(--tinta); font-weight:700; }
+  .hoja .apag { color:var(--apagado); }
+  .hoja .alertas li { gap:10px; padding:3px 0; }
+  .hoja .alertas li::before { width:6px; height:6px; margin-top:4px; }
+  .hoja .alertas strong { min-width:64px; }
+  .hoja .alertas .mes-alerta { min-width:100px; font-size:10px; }
+  .hoja-pie { display:flex; justify-content:space-between; margin-top:8px; color:var(--apagado); font-size:9px; }
+
+  @page { size:A4; margin:0; }
   @media print {
     body { background:#fff; }
     .barra-superior, .no-imprimir { display:none; }
-    main { padding:0; }
+    main { max-width:none; padding:0; }
+    .hojas { overflow:visible; padding:0; }
+    .hoja { width:210mm; min-height:296mm; margin:0; box-shadow:none; break-after:page; }
+    .hoja:last-child { break-after:auto; }
   }
   @media (prefers-reduced-motion:reduce) { .barra { animation:none; } }
 </style>
@@ -189,7 +225,7 @@
   <section id="reporte" hidden>
     <fieldset class="selector-meses no-imprimir" id="selector-meses"><legend>Meses a incluir</legend></fieldset>
     <div id="reporte-contenido"></div>
-    <button id="imprimir" class="no-imprimir" style="margin-top:24px">Imprimir</button>
+    <button id="imprimir" class="no-imprimir" style="margin-top:8px">Imprimir o guardar PDF</button>
   </section>
 </main>
 
@@ -231,12 +267,13 @@ function parsear(texto, ideal, piso, hoy = new Date()) {
     const circular = /Circular\s*06\/98/i.test(resto);
     const minutosCircular = circular ? +(campos.find(c => /^\d{1,3}$/.test(c)) || 0) : 0;
     const jornadaCompleta = /Toda la jornada/i.test(resto);
+    const marca = (resto.match(/Toda la jornada|Fin de Jornada|Inicio de Jornada/i) || [''])[0];
     const minuta = mision || circular ? null
       : campos.find(c => !/^\d|^Casa|^Bio|jornada/i.test(c)) || null;
     const feriado = minuta && RE_FERIADO.test(minuta) ? minuta : null;
     const otraMinuta = minuta && !feriado ? minuta : null;
 
-    const dia = { fecha, dow, entrada, salida, mision, circular, minutosCircular, feriado, otraMinuta, notas: [] };
+    const dia = { fecha, dow, entrada, salida, mision, circular, minutosCircular, marca, feriado, otraMinuta, notas: [] };
     const laborable = dow >= 1 && dow <= 5 && !feriado;
     dia.exigido = laborable && fecha <= hoy && !(otraMinuta && !entrada);
 
@@ -296,6 +333,10 @@ function resumir(dias, ideal, piso, texto = '') {
 
   const cuenta = nivel => alertas.filter(a => a.nivel === nivel).length;
   return { requerido, cumplido, saldo: cumplido - requerido, diasExigidos: exigidos.length, alertas, rojos: cuenta('rojo'), ambar: cuenta('ambar') };
+}
+function ficha(texto) {
+  const campo = re => (texto.match(re) || [, ''])[1].trim();
+  return { nombre: campo(/Nombre:\s*(.+)/i), carpeta: campo(/carpeta:\s*(.+)/i), oficina: campo(/Oficina:\s*(.+)/i) };
 }
 //#logica-fin
 
@@ -463,49 +504,141 @@ function cargarSelector() {
     : '<span>No hay meses guardados. Analizá un mes primero.</span>');
 }
 
+const DIA_CORTO = ['Dom.', 'Lun.', 'Mar.', 'Mie.', 'Jue.', 'Vie.', 'Sab.'];
+const ESTADO_CORTO = { ok:'Cumple', bajo:'Bajo ideal', critico:'Bajo mínimo', mision:'Misión', feriado:'Feriado', marca:'Marca inc.', sinreg:'Sin registro', pendiente:'Pendiente', revisar:'Revisar' };
+const COLUMNAS = '<colgroup><col style="width:17%"><col style="width:8%"><col style="width:8%"><col style="width:9%"><col style="width:21%"><col style="width:14%"><col style="width:6%"><col style="width:8%"><col style="width:9%"></colgroup>';
+const minutaDe = d => [d.mision && 'Misión de Servicio', d.circular && 'Circular 06/98', d.feriado, d.otraMinuta].filter(Boolean).join(' + ');
+
+function filaDia(d, ideal) {
+  const dif = d.trabajado != null ? d.trabajado - ideal : null;
+  const total = d.trabajado != null ? fmt(d.trabajado) : d.estado === 'mision' ? `<span class="apag">(${fmt(ideal)})</span>` : '';
+  return `<tr class="${d.estado}">
+    <td>${DIA_CORTO[d.dow]} ${d.fecha.getDate()}/${d.fecha.getMonth() + 1}/${d.fecha.getFullYear()}</td>
+    <td>${d.entrada ? d.entrada.slice(0, 5) : ''}</td><td>${d.salida ? d.salida.slice(0, 5) : ''}</td>
+    <td class="num">${total}</td>
+    <td>${esc(minutaDe(d))}</td><td>${esc(d.marca)}</td>
+    <td class="num">${d.circular ? d.minutosCircular : ''}</td>
+    <td class="num ${dif == null ? '' : dif < 0 ? 'neg' : 'pos'}">${dif == null ? '' : conSigno(dif)}</td>
+    <td>${ESTADO_CORTO[d.estado]}</td>
+  </tr>`;
+}
+
+function filasMes(clave, dias, ideal) {
+  const [a, m] = clave.split('-').map(Number);
+  const ultimo = new Date(a, m, 0).getDate();
+  const porDia = new Map(dias.map(d => [d.fecha.getDate(), d]));
+  const filas = [];
+  let sem = { marcas: 0, acreditado: 0, requerido: 0 };
+
+  for (let n = 1; n <= ultimo; n++) {
+    const fecha = new Date(a, m - 1, n);
+    const d = porDia.get(n);
+    if (d) {
+      filas.push(filaDia(d, ideal));
+      sem.marcas += d.trabajado || 0;
+      sem.acreditado += d.acreditado;
+      if (d.exigido) sem.requerido += ideal;
+    } else {
+      filas.push(`<tr class="finde"><td>${DIA_CORTO[fecha.getDay()]} ${n}/${m}/${a}</td>${'<td></td>'.repeat(8)}</tr>`);
+    }
+    if (fecha.getDay() === 0 || n === ultimo) {
+      const dif = sem.acreditado - sem.requerido;
+      filas.push(`<tr class="semanal"><td colspan="3">Total semanal</td><td class="num">${fmt(sem.marcas)}</td><td colspan="3"></td><td class="num">${sem.requerido || sem.acreditado ? conSigno(dif) : ''}</td><td></td></tr>`);
+      sem = { marcas: 0, acreditado: 0, requerido: 0 };
+    }
+  }
+  return filas.join('');
+}
+
+function hojaMes(clave, texto, ideal, piso) {
+  const dias = parsear(texto, ideal, piso);
+  const r = resumir(dias, ideal, piso, texto);
+  const f = ficha(texto);
+  const cuenta = estado => dias.filter(d => d.estado === estado).length;
+  const totalMarcas = dias.reduce((s, d) => s + (d.trabajado || 0), 0);
+  const visibles = r.alertas.slice(0, 8);
+  const resto = r.alertas.length - visibles.length;
+  const conteo = [['ok', 'verde'], ['bajo', 'amarillo'], ['critico', 'rojo'], ['mision', 'misión']]
+    .map(([e, t]) => `<li class="${cuenta(e) ? '' : 'cero'}"><i style="background:${COLOR[e]}"></i>${cuenta(e)} ${t}</li>`).join('');
+
+  return `<article class="hoja">
+    <header class="hoja-cab">
+      <div><h2>Control de asistencia</h2><span>${esc(nombreMes(clave))}</span></div>
+      <p>Ideal ${fmt(ideal)}<br>Mínimo ${fmt(piso)}</p>
+    </header>
+    ${f.nombre || f.carpeta || f.oficina ? `<dl class="ficha">
+      <div><dt>Nombre</dt><dd>${esc(f.nombre)}</dd></div>
+      <div><dt>Carpeta</dt><dd>${esc(f.carpeta)}</dd></div>
+      <div><dt>Oficina</dt><dd>${esc(f.oficina)}</dd></div>
+    </dl>` : ''}
+    <section class="franja">
+      <div><small>Saldo del mes</small><span class="grande ${r.saldo >= 0 ? 'pos' : 'neg'}">${conSigno(r.saldo)}</span></div>
+      <div><small>Requerido (${r.diasExigidos} días)</small><b>${fmt(r.requerido)}</b></div>
+      <div><small>Cumplido</small><b>${fmt(r.cumplido)}</b></div>
+      <ul class="conteo">${conteo}</ul>
+    </section>
+    <table>
+      ${COLUMNAS}
+      <thead><tr><th>Fecha</th><th>Entrada</th><th>Salida</th><th class="num">Total</th><th>Minuta</th><th>Marca</th><th class="num">Min.</th><th class="num">Dif.</th><th>Estado</th></tr></thead>
+      <tbody>
+        ${filasMes(clave, dias, ideal)}
+        <tr class="mensual"><td colspan="3">Total del mes</td><td class="num">${fmt(totalMarcas)}</td><td colspan="3"></td><td class="num">${conSigno(r.saldo)}</td><td></td></tr>
+      </tbody>
+    </table>
+    <h3>Para revisar</h3>
+    ${visibles.length ? `<ul class="alertas">${visibles.map(a => itemAlerta(a)).join('')}</ul>${resto > 0 ? `<p class="apag">y ${resto} más</p>` : ''}` : '<p class="vacio">Todos los días llegan al ideal.</p>'}
+    <footer class="hoja-pie"><span>Total semanal y del mes: horas por marcas. Las misiones se acreditan al ideal.</span><span>Generado el ${new Date().toLocaleDateString('es-UY')}</span></footer>
+  </article>`;
+}
+
+function hojaResumen(meses, ideal, piso) {
+  const suma = campo => meses.reduce((s, m) => s + m[campo], 0);
+  const saldo = suma('saldo');
+  const f = ficha(leerGuardado()[meses[0].clave]);
+  const alertas = meses.flatMap(m => m.alertas.map(a => ({ ...a, mes: m.clave })));
+  const visibles = alertas.slice(0, 22);
+  const filas = meses.map(m => `<tr>
+    <td>${esc(nombreMes(m.clave))}</td><td class="num">${m.diasExigidos}</td><td class="num">${fmt(m.requerido)}</td><td class="num">${fmt(m.cumplido)}</td>
+    <td class="num ${m.saldo < 0 ? 'neg' : 'pos'}">${conSigno(m.saldo)}</td><td class="num">${m.rojos}</td><td class="num">${m.ambar}</td></tr>`).join('');
+
+  return `<article class="hoja">
+    <header class="hoja-cab">
+      <div><h2>Control de asistencia</h2><span>Resumen de ${plural(meses.length, 'mes', 'meses')}</span></div>
+      <p>Ideal ${fmt(ideal)}<br>Mínimo ${fmt(piso)}</p>
+    </header>
+    ${f.nombre || f.carpeta || f.oficina ? `<dl class="ficha">
+      <div><dt>Nombre</dt><dd>${esc(f.nombre)}</dd></div>
+      <div><dt>Carpeta</dt><dd>${esc(f.carpeta)}</dd></div>
+      <div><dt>Oficina</dt><dd>${esc(f.oficina)}</dd></div>
+    </dl>` : ''}
+    <section class="franja" style="grid-template-columns:1fr 1fr 1fr 1fr">
+      <div><small>Saldo acumulado</small><span class="grande ${saldo >= 0 ? 'pos' : 'neg'}">${conSigno(saldo)}</span></div>
+      <div><small>Requerido</small><b>${fmt(suma('requerido'))}</b></div>
+      <div><small>Cumplido</small><b>${fmt(suma('cumplido'))}</b></div>
+      <div><small>En rojo · en amarillo</small><b>${suma('rojos')} · ${suma('ambar')}</b></div>
+    </section>
+    <table>
+      <colgroup><col style="width:25%"><col style="width:14%"><col style="width:14%"><col style="width:14%"><col style="width:12%"><col style="width:10%"><col style="width:11%"></colgroup>
+      <thead><tr><th>Mes</th><th class="num">Días exigidos</th><th class="num">Requerido</th><th class="num">Cumplido</th><th class="num">Saldo</th><th class="num">En rojo</th><th class="num">En amarillo</th></tr></thead>
+      <tbody>${filas}<tr class="mensual"><td>Total</td><td class="num">${suma('diasExigidos')}</td><td class="num">${fmt(suma('requerido'))}</td><td class="num">${fmt(suma('cumplido'))}</td><td class="num">${conSigno(saldo)}</td><td class="num">${suma('rojos')}</td><td class="num">${suma('ambar')}</td></tr></tbody>
+    </table>
+    <h3>Para revisar</h3>
+    ${visibles.length ? `<ul class="alertas">${visibles.map(a => itemAlerta(a, true)).join('')}</ul>${alertas.length > visibles.length ? `<p class="apag">y ${alertas.length - visibles.length} más en las hojas de cada mes</p>` : ''}` : '<p class="vacio">Todos los días llegan al ideal en los meses elegidos.</p>'}
+    <footer class="hoja-pie"><span></span><span>Generado el ${new Date().toLocaleDateString('es-UY')}</span></footer>
+  </article>`;
+}
+
 function pintarReporte() {
   const ideal = idealActual();
   const piso = pisoActual();
   const guardado = leerGuardado();
-  const meses = mesesElegidos().map(clave => ({ clave, ...resumir(parsear(guardado[clave], ideal, piso), ideal, piso, guardado[clave]) }));
-  if (!meses.length) { $('reporte-contenido').innerHTML = '<p>Elegí al menos un mes.</p>'; return; }
+  const claves = mesesElegidos();
+  if (!claves.length) { $('reporte-contenido').innerHTML = '<p>Elegí al menos un mes.</p>'; return; }
 
-  const suma = campo => meses.reduce((s, m) => s + m[campo], 0);
-  const saldo = suma('saldo');
-  const rojos = suma('rojos');
-  const ambar = suma('ambar');
-
-  const filas = meses.map(m => `<tr>
-      <td class="mes">${esc(nombreMes(m.clave))}</td>
-      <td class="num">${m.diasExigidos}</td>
-      <td class="num">${fmt(m.requerido)}</td>
-      <td class="num">${fmt(m.cumplido)}</td>
-      <td class="num ${m.saldo < 0 ? 'neg' : 'pos'}">${conSigno(m.saldo)}</td>
-      <td class="num">${m.rojos}</td>
-      <td class="num">${m.ambar}</td>
-    </tr>`).join('');
-
-  const alertas = meses.flatMap(m => m.alertas.map(a => ({ ...a, mes: m.clave })));
-  const lista = alertas.length
-    ? `<ul class="alertas">${alertas.map(a => itemAlerta(a, true)).join('')}</ul>`
-    : '<p class="vacio">Todos los días llegan al ideal en los meses elegidos.</p>';
-
-  $('reporte-contenido').innerHTML = `
-    <section class="encabezado">
-      <div>
-        <p class="mes" style="text-transform:none">${plural(meses.length, 'mes', 'meses')} · ideal ${fmt(ideal)} · mínimo ${fmt(piso)}</p>
-        <p class="saldo ${saldo >= 0 ? 'pos' : 'neg'}">${conSigno(saldo)}</p>
-        <p class="detalle-saldo">saldo acumulado</p>
-      </div>
-    </section>
-    <h2>Por mes</h2>
-    <div class="tabla-marco"><table>
-      <thead><tr><th>Mes</th><th class="num">Días exigidos</th><th class="num">Requerido</th><th class="num">Cumplido</th><th class="num">Saldo</th><th class="num">En rojo</th><th class="num">En amarillo</th></tr></thead>
-      <tbody>${filas}</tbody>
-      <tfoot><tr><td>Total</td><td class="num">${suma('diasExigidos')}</td><td class="num">${fmt(suma('requerido'))}</td><td class="num">${fmt(suma('cumplido'))}</td><td class="num ${saldo < 0 ? 'neg' : 'pos'}">${conSigno(saldo)}</td><td class="num">${rojos}</td><td class="num">${ambar}</td></tr></tfoot>
-    </table></div>
-    <h2>Para revisar <span>${rojos + ambar ? `${rojos} en rojo · ${ambar} en amarillo` : 'nada pendiente'}</span></h2>
-    ${lista}`;
+  const meses = claves.map(clave => ({ clave, ...resumir(parsear(guardado[clave], ideal, piso), ideal, piso, guardado[clave]) }));
+  const hojas = claves.map(c => hojaMes(c, guardado[c], ideal, piso));
+  if (claves.length > 1) hojas.unshift(hojaResumen(meses, ideal, piso));
+  $('reporte-contenido').innerHTML = `<div class="hojas">${hojas.join('')}</div>`;
 }
 
 function repintar() {
