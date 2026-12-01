@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Control de asistencia</title>
+<meta name="theme-color" content="#13262B">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icono-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --tinta:#13262B; --apagado:#5E7076; --papel:#EAEFF0; --panel:#F8FAFA; --linea:#C9D5D7;
+    --ok:#1E7F6E; --falta:#B3203F; --mision:#4A56C9; --aviso:#C98A0B;
+    --alto:200px; --etq:40px;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--papel); color:var(--tinta); font:15px/1.5 'Instrument Sans',system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  :focus-visible { outline:2px solid var(--mision); outline-offset:2px; }
+
+  .barra-superior { display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; padding:14px clamp(16px,4vw,48px); border-bottom:1px solid var(--linea); }
+  .barra-superior h1 { margin:0 auto 0 0; font-size:17px; font-weight:700; letter-spacing:-.01em; }
+  .barra-superior label { display:flex; align-items:center; gap:8px; color:var(--apagado); font-size:13px; }
+  input, select, button { font:inherit; color:inherit; }
+  input, select { padding:5px 8px; border:1px solid var(--linea); border-radius:5px; background:var(--panel); }
+  button { padding:7px 16px; border:0; border-radius:5px; background:var(--tinta); color:var(--panel); font-weight:600; cursor:pointer; }
+  button.secundario { background:none; color:var(--tinta); border:1px solid var(--tinta); }
+  button.suave { background:none; color:var(--tinta); padding:6px 10px; font-weight:500; text-align:left; }
+  button.suave:hover { background:var(--papel); }
+  button.peligro { color:var(--falta); }
+
+  .parametros { display:flex; flex-wrap:wrap; align-items:center; gap:10px 28px; padding:10px clamp(16px,4vw,48px); background:var(--panel); border-bottom:1px solid var(--linea); }
+  .parametros label { display:flex; align-items:center; gap:8px; color:var(--apagado); font-size:13px; }
+  .parametros input { width:68px; text-align:center; }
+  .segmentos { display:inline-flex; border:1px solid var(--linea); border-radius:6px; overflow:hidden; }
+  .segmentos button { padding:4px 12px; border-radius:0; background:none; color:var(--tinta); font-size:13px; font-weight:500; }
+  .segmentos button + button { border-left:1px solid var(--linea); }
+  .segmentos button[aria-pressed="true"] { background:var(--tinta); color:var(--panel); }
+
+  .menu { position:relative; }
+  .menu summary { padding:7px 4px; font-weight:500; cursor:pointer; }
+  .menu-panel { position:absolute; right:0; top:100%; z-index:2; display:grid; min-width:190px; padding:6px; background:var(--panel); border:1px solid var(--linea); border-radius:6px; }
+
+  main { max-width:1040px; margin:0 auto; padding:28px clamp(16px,4vw,48px) 64px; }
+
+  #carga { margin-bottom:32px; }
+  summary { cursor:pointer; font-weight:600; width:fit-content; }
+  textarea { display:block; width:100%; height:150px; margin:12px 0; padding:10px; border:1px solid var(--linea); border-radius:5px; background:var(--panel); font:13px/1.4 ui-monospace,Consolas,monospace; resize:vertical; }
+
+  .encabezado { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:12px 32px; }
+  .mes { margin:0; color:var(--apagado); font-size:15px; }
+  .mes::first-letter { text-transform:uppercase; }
+  .saldo { margin:0; font-size:clamp(52px,10vw,92px); line-height:1; font-weight:700; letter-spacing:-.04em; }
+  .saldo.pos { color:var(--ok); } .saldo.neg { color:var(--falta); }
+  .detalle-saldo { margin:6px 0 0; color:var(--apagado); }
+  .cifras { display:flex; gap:32px; margin:0; }
+  .cifras div { min-width:80px; }
+  .cifras dt { color:var(--apagado); font-size:13px; }
+  .cifras dd { margin:0; font-size:22px; font-weight:600; }
+
+  h2 { margin:40px 0 12px; font-size:16px; font-weight:700; }
+  h2 span { color:var(--apagado); font-weight:500; }
+
+  .grafico-marco { overflow-x:auto; padding-bottom:4px; }
+  .grafico { position:relative; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:6px; min-width:640px; }
+  .col { display:flex; flex-direction:column; }
+  .col.semana { margin-left:12px; }
+  .valor { position:absolute; left:-4px; right:-4px; text-align:center; font-size:11px; font-weight:600; line-height:1; white-space:nowrap; }
+  .valor.bajo { color:var(--aviso); } .valor.critico { color:var(--falta); }
+  .pista { position:relative; height:var(--alto); }
+  .etq { height:var(--etq); padding-top:6px; text-align:center; font-size:12px; line-height:1.2; color:var(--apagado); }
+  .etq b { display:block; color:var(--tinta); font-size:13px; }
+  .barra { position:absolute; left:0; right:0; bottom:0; display:flex; flex-direction:column-reverse; border-radius:3px 3px 0 0; overflow:hidden; transform-origin:bottom; animation:crece .5s ease-out; }
+  .barra .base { background:var(--ok); }
+  .barra .circ { background:repeating-linear-gradient(135deg,var(--ok) 0 3px,#8CC7BC 3px 6px); }
+  .barra.bajo .base { background:var(--aviso); }
+  .barra.bajo .circ { background:repeating-linear-gradient(135deg,var(--aviso) 0 3px,#EBC77A 3px 6px); }
+  .barra.critico .base { background:var(--falta); }
+  .barra.critico .circ { background:repeating-linear-gradient(135deg,var(--falta) 0 3px,#E49AA9 3px 6px); }
+  .barra.mision { background:#CDD1F6; border-top:3px solid var(--mision); }
+  .barra.marca { background:var(--falta); }
+  .hueco { position:absolute; left:0; right:0; border:1.5px dashed var(--falta); border-bottom:0; border-radius:3px 3px 0 0; }
+  .hueco.bajo { border-color:var(--aviso); }
+  .hueco.sinreg { bottom:0; border-bottom:1.5px dashed var(--falta); }
+  .punto { position:absolute; bottom:0; left:calc(50% - 3px); width:6px; height:6px; border-radius:50%; background:var(--linea); }
+  .linea { position:absolute; left:0; right:0; border-top:1.5px dashed var(--tinta); pointer-events:none; }
+  .linea.piso { border-top-color:var(--falta); }
+  .linea span { position:absolute; right:0; bottom:3px; padding:0 4px; background:var(--papel); font-size:12px; font-weight:600; }
+  .linea.piso span { color:var(--falta); }
+  @keyframes crece { from { transform:scaleY(0); } }
+
+  .leyenda { display:flex; flex-wrap:wrap; gap:6px 20px; margin:14px 0 0; padding:0; list-style:none; color:var(--apagado); font-size:13px; }
+  .leyenda i { display:inline-block; width:12px; height:12px; margin-right:6px; vertical-align:-1px; border-radius:2px; }
+  .l-ok { background:var(--ok); } .l-circ { background:repeating-linear-gradient(135deg,var(--ok) 0 3px,#8CC7BC 3px 6px); }
+  .l-bajo { background:var(--aviso); } .l-critico { background:var(--falta); }
+  .l-mision { background:#CDD1F6; border-top:3px solid var(--mision); }
+  .l-sin { border:1.5px dashed var(--falta); }
+
+  .alertas { margin:0; padding:0; list-style:none; border-top:1px solid var(--linea); }
+  .alertas li { display:flex; gap:16px; padding:10px 0; border-bottom:1px solid var(--linea); }
+  .alertas li::before { content:''; flex:none; width:8px; height:8px; margin-top:8px; border-radius:50%; background:var(--falta); }
+  .alertas li.ambar::before { background:var(--aviso); }
+  .alertas li.nota::before { background:var(--mision); }
+  .alertas strong { flex:none; min-width:84px; }
+  .alertas .mes-alerta { flex:none; min-width:130px; color:var(--apagado); }
+  .vacio { margin:0; color:var(--ok); font-weight:500; }
+  .conteo { display:flex; flex-wrap:wrap; gap:4px 18px; margin:14px 0 0; padding:0; list-style:none; font-size:14px; }
+  .conteo li { display:flex; align-items:center; gap:6px; }
+  .conteo li.cero { color:var(--apagado); }
+  .conteo i { width:9px; height:9px; border-radius:50%; }
+  .guia { max-width:520px; padding-top:8px; }
+  .guia h2 { margin-top:0; }
+  .guia ol { margin:0; padding-left:20px; color:var(--apagado); }
+  .guia li { margin-bottom:6px; }
+
+  table { width:100%; border-collapse:collapse; }
+  th { padding:6px 10px; text-align:left; color:var(--apagado); font-size:13px; font-weight:500; border-bottom:1px solid var(--tinta); }
+  td { padding:7px 10px; border-bottom:1px solid var(--linea); }
+  th.num, td.num { text-align:right; }
+  tr.feriado td, tr.pendiente td { color:var(--apagado); }
+  td.amb { color:var(--aviso); font-weight:600; }
+  td.pos { color:var(--ok); } td.neg { color:var(--falta); font-weight:600; }
+  td i { display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:50%; }
+  tbody tr:hover td { background:#E1E9EB; }
+  tr.semana td { border-top:2px solid var(--linea); }
+  tfoot td { font-weight:700; border-top:1px solid var(--tinta); border-bottom:0; }
+  .tabla-marco { overflow-x:auto; }
+
+  .selector-meses { display:flex; flex-wrap:wrap; gap:8px 20px; margin:0 0 28px; padding:0; border:0; }
+  .selector-meses legend { padding:0; margin-bottom:8px; font-weight:600; }
+  .selector-meses label { display:flex; align-items:center; gap:6px; }
+
+  @media print {
+    body { background:#fff; }
+    .barra-superior, .no-imprimir { display:none; }
+    main { padding:0; }
+  }
+  @media (prefers-reduced-motion:reduce) { .barra { animation:none; } }
+</style>
+</head>
+<body>
+<header class="barra-superior">
+  <h1>Control de asistencia</h1>
+  <label>Mes <select id="meses"><option value="">—</option></select></label>
+  <button id="ver-reporte" class="secundario">Reporte</button>
+  <details class="menu" id="menu">
+    <summary>Datos</summary>
+    <div class="menu-panel">
+      <button id="exportar" class="suave">Exportar respaldo</button>
+      <button id="importar" class="suave">Importar respaldo</button>
+      <button id="vaciar" class="suave peligro">Vaciar guardados</button>
+    </div>
+  </details>
+  <input id="archivo" type="file" accept="application/json" hidden>
+</header>
+
+<div class="parametros no-imprimir">
+  <label>Ideal <input id="ideal" value="07:15" inputmode="numeric" maxlength="5" aria-label="Horario ideal diario"></label>
+  <label>Mínimo <input id="piso" value="06:00" inputmode="numeric" maxlength="5" aria-label="Horario mínimo diario"></label>
+  <div class="segmentos" id="unidad" role="group" aria-label="Unidad de tiempo">
+    <button data-u="hm" aria-pressed="true">hh:mm</button>
+    <button data-u="dec" aria-pressed="false">horas</button>
+    <button data-u="min" aria-pressed="false">minutos</button>
+  </div>
+</div>
+
+<main>
+  <div id="vista-mes">
+    <details id="carga" open>
+      <summary>Pegar registro del mes</summary>
+      <textarea id="texto" placeholder="Pegá acá el texto de «Registros de Asistencia»" aria-label="Registro de asistencia"></textarea>
+      <button id="analizar">Analizar</button>
+    </details>
+    <div id="resultado">
+      <section class="guia">
+        <h2>Empezá cargando un mes</h2>
+        <ol>
+          <li>En la web de la empresa, abrí «Registros de Asistencia».</li>
+          <li>Copiá la tabla completa, desde la primera fecha hasta «Total del mes».</li>
+          <li>Pegala arriba y apretá Analizar.</li>
+        </ol>
+      </section>
+    </div>
+  </div>
+
+  <section id="reporte" hidden>
+    <fieldset class="selector-meses no-imprimir" id="selector-meses"><legend>Meses a incluir</legend></fieldset>
+    <div id="reporte-contenido"></div>
+    <button id="imprimir" class="no-imprimir" style="margin-top:24px">Imprimir</button>
+  </section>
+</main>
+
+<script>
+//#logica-inicio
+const DIAS = { lun:1, mar:2, mie:3, mié:3, jue:4, vie:5, sab:6, sáb:6, dom:0 };
+const RE_FECHA = /^\s*(Lun|Mar|Mie|Mié|Jue|Vie|Sab|Sáb|Dom)\.?\s+(\d{1,2})\/(\d{1,2})\/(\d{4})/i;
+const RE_FERIADO = /\bd[ií]a\b|feriado|navidad|carnaval|turismo|reyes|a[ñn]o nuevo|natalicio|batalla|asamblea|independencia|constituci[oó]n|descubrimiento|semana|pascua|trabajador/i;
+
+let unidad = 'hm';
+
+const aMin = (h, m) => h * 60 + m;
+const hora = txt => { const [h, m] = txt.split(':'); return aMin(+h, +m); };
+
+function fmt(min) {
+  const a = Math.abs(min);
+  const s = min < 0 ? '-' : '';
+  if (unidad === 'min') return `${s}${a} min`;
+  if (unidad === 'dec') return `${s}${(a / 60).toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} h`;
+  return `${s}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
+}
+
+function parsear(texto, ideal, piso, hoy = new Date()) {
+  const dias = [];
+
+  for (const linea of texto.split(/\r?\n/)) {
+    const f = linea.match(RE_FECHA);
+    if (!f) continue;
+
+    const fecha = new Date(+f[4], +f[3] - 1, +f[2]);
+    const dow = DIAS[f[1].toLowerCase()];
+    const resto = linea.slice(f[0].length);
+    const campos = resto.split(/\t+|\s{2,}/).map(c => c.trim()).filter(Boolean);
+
+    const marcas = resto.match(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g) || [];
+    const [entrada, salida] = marcas.length >= 2 ? marcas : [marcas[0], null];
+    const totalWeb = resto.match(/(\d{1,2})h(\d{2})m/);
+    const mision = /Misi[oó]n de Servicio/i.test(resto);
+    const circular = /Circular\s*06\/98/i.test(resto);
+    const minutosCircular = circular ? +(campos.find(c => /^\d{1,3}$/.test(c)) || 0) : 0;
+    const jornadaCompleta = /Toda la jornada/i.test(resto);
+    const minuta = mision || circular ? null
+      : campos.find(c => !/^\d|^Casa|^Bio|jornada/i.test(c)) || null;
+    const feriado = minuta && RE_FERIADO.test(minuta) ? minuta : null;
+    const otraMinuta = minuta && !feriado ? minuta : null;
+
+    const dia = { fecha, dow, entrada, salida, mision, circular, minutosCircular, feriado, otraMinuta, notas: [] };
+    const laborable = dow >= 1 && dow <= 5 && !feriado;
+    dia.exigido = laborable && fecha <= hoy && !(otraMinuta && !entrada);
+
+    if (otraMinuta) dia.notas.push(`Minuta sin reconocer: ${otraMinuta}`);
+
+    if (mision && jornadaCompleta && !entrada) {
+      dia.estado = 'mision';
+      dia.acreditado = ideal;
+    } else if (entrada && salida) {
+      dia.trabajado = hora(salida) - hora(entrada) + minutosCircular;
+      dia.acreditado = dia.trabajado;
+      dia.estado = dia.trabajado >= ideal ? 'ok' : dia.trabajado >= piso ? 'bajo' : 'critico';
+      if (mision) dia.notas.push('Misión parcial: revisar');
+      if (totalWeb && aMin(+totalWeb[1], +totalWeb[2]) !== dia.trabajado)
+        dia.notas.push(`La web indica ${totalWeb[1]}:${totalWeb[2]} y el cálculo da ${fmt(dia.trabajado)}`);
+    } else if (entrada) {
+      dia.estado = 'marca';
+      dia.acreditado = 0;
+    } else if (feriado) {
+      dia.estado = 'feriado';
+      dia.acreditado = 0;
+    } else if (otraMinuta) {
+      dia.estado = 'revisar';
+      dia.acreditado = 0;
+    } else if (laborable) {
+      dia.estado = fecha > hoy ? 'pendiente' : 'sinreg';
+      dia.acreditado = 0;
+    } else {
+      continue;
+    }
+    dias.push(dia);
+  }
+  return dias;
+}
+
+function resumir(dias, ideal, piso, texto = '') {
+  const exigidos = dias.filter(d => d.exigido);
+  const requerido = exigidos.length * ideal;
+  const cumplido = dias.reduce((s, d) => s + d.acreditado, 0);
+  const alertas = [];
+
+  for (const d of dias) {
+    if (d.estado === 'critico') alertas.push({ d, nivel: 'rojo', texto: `Por debajo del mínimo de ${fmt(piso)}: hizo ${fmt(d.trabajado)}` });
+    if (d.estado === 'bajo') alertas.push({ d, nivel: 'ambar', texto: `Faltan ${fmt(ideal - d.trabajado)} para ${fmt(ideal)} (hizo ${fmt(d.trabajado)})` });
+    if (d.estado === 'marca') alertas.push({ d, nivel: 'rojo', texto: 'Marca incompleta: falta entrada o salida' });
+    if (d.estado === 'sinreg') alertas.push({ d, nivel: 'rojo', texto: 'Día laborable sin registro ni justificación' });
+    d.notas.forEach(t => alertas.push({ d, nivel: 'nota', texto: t }));
+  }
+
+  const totalWeb = texto.match(/Total del mes:?\s*(\d+)h(\d{2})m/i);
+  if (totalWeb) {
+    const web = aMin(+totalWeb[1], +totalWeb[2]);
+    const calculado = dias.reduce((s, d) => s + (d.trabajado || 0), 0);
+    if (web !== calculado)
+      alertas.push({ d: null, nivel: 'nota', texto: `El total del mes en la web es ${fmt(web)} y el cálculo da ${fmt(calculado)}: revisá que esté pegada la tabla completa` });
+  }
+
+  const cuenta = nivel => alertas.filter(a => a.nivel === nivel).length;
+  return { requerido, cumplido, saldo: cumplido - requerido, diasExigidos: exigidos.length, alertas, rojos: cuenta('rojo'), ambar: cuenta('ambar') };
+}
+//#logica-fin
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const fechaCorta = d => d.fecha.toLocaleDateString('es-UY', { weekday:'short', day:'numeric', month:'numeric' });
+const conSigno = n => (n > 0 ? '+' : '') + fmt(n);
+const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+const INICIAL = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
+const ETIQUETA = { ok:'Cumple', bajo:'Bajo lo ideal', critico:'Bajo el mínimo', mision:'Misión de servicio', feriado:'Feriado', marca:'Marca incompleta', sinreg:'Sin registro', pendiente:'Pendiente', revisar:'Revisar' };
+const COLOR = { ok:'var(--ok)', bajo:'var(--aviso)', critico:'var(--falta)', mision:'var(--mision)', marca:'var(--falta)', sinreg:'var(--falta)', feriado:'var(--linea)', pendiente:'var(--linea)', revisar:'var(--mision)' };
+const CLAVE = 'control-asistencia';
+const CLAVE_PREFS = 'control-asistencia-prefs';
+
+const leerGuardado = () => JSON.parse(localStorage.getItem(CLAVE) || '{}');
+const leerPrefs = () => JSON.parse(localStorage.getItem(CLAVE_PREFS) || '{}');
+const guardarPrefs = () => localStorage.setItem(CLAVE_PREFS, JSON.stringify({ ideal: $('ideal').value, piso: $('piso').value, unidad }));
+const idealActual = () => hora($('ideal').value);
+const pisoActual = () => Math.min(hora($('piso').value), idealActual());
+
+const nombreMes = clave => {
+  const [a, m] = clave.split('-');
+  const nombre = new Date(+a, +m - 1).toLocaleDateString('es-UY', { month:'long', year:'numeric' });
+  return nombre[0].toUpperCase() + nombre.slice(1);
+};
+
+function itemAlerta(a, conMes) {
+  const cuando = a.d ? fechaCorta(a.d) : 'Total del mes';
+  const mes = conMes ? `<span class="mes-alerta mes">${esc(nombreMes(a.mes))}</span>` : '';
+  return `<li class="${a.nivel}"><strong>${esc(cuando)}</strong>${mes}<span>${esc(a.texto)}</span></li>`;
+}
+
+function dibujarBarra(d, ideal, escala) {
+  const pct = v => Math.max(0, Math.min(100, v / escala * 100));
+  if (d.estado === 'mision') return `<div class="barra mision" style="height:${pct(ideal)}%"></div>`;
+  if (d.estado === 'sinreg') return `<div class="hueco sinreg" style="height:${pct(ideal)}%"></div>`;
+  if (d.estado === 'marca') return '<div class="barra marca" style="height:8%"></div>';
+  if (d.trabajado == null) return '<div class="punto"></div>';
+
+  const base = d.trabajado - d.minutosCircular;
+  const faltante = d.estado !== 'ok'
+    ? `<div class="hueco ${d.estado}" style="bottom:${pct(d.trabajado)}%;height:${pct(ideal - d.trabajado)}%"></div>
+       <span class="valor ${d.estado}" style="bottom:calc(${pct(ideal)}% + 5px)">${fmt(d.trabajado)}</span>` : '';
+  const circ = d.minutosCircular ? `<span class="circ" style="flex:${d.minutosCircular}"></span>` : '';
+  return `${faltante}<div class="barra ${d.estado}" style="height:${pct(d.trabajado)}%"><span class="base" style="flex:${base}"></span>${circ}</div>`;
+}
+
+function detalleDia(d) {
+  if (d.estado === 'mision') return 'Misión de servicio';
+  if (d.entrada && d.salida) return `${d.entrada.slice(0, 5)}–${d.salida.slice(0, 5)}${d.circular ? ` + ${d.minutosCircular} min circular` : ''} · ${fmt(d.trabajado)}`;
+  return d.feriado || d.otraMinuta || ETIQUETA[d.estado];
+}
+
+let claveActual = '';
+
+function pintar(texto, nuevo = true) {
+  const ideal = idealActual();
+  const piso = pisoActual();
+  const dias = parsear(texto, ideal, piso);
+  if (!dias.length) { $('resultado').innerHTML = '<p>No encontré días en el texto pegado. Copiá la tabla completa de «Registros de Asistencia».</p>'; return false; }
+
+  const r = resumir(dias, ideal, piso, texto);
+  const escala = Math.max(ideal * 1.1, ...dias.map(d => (d.trabajado || 0) * 1.03));
+  const mes = dias[0].fecha.toLocaleDateString('es-UY', { month:'long', year:'numeric' });
+  const bottom = v => `calc(var(--etq) + var(--alto) * ${v / escala})`;
+
+  const columnas = dias.map((d, i) => `
+    <div class="col${d.dow === 1 && i > 0 ? ' semana' : ''}" title="${esc(fechaCorta(d))} · ${esc(detalleDia(d))}">
+      <div class="pista">${dibujarBarra(d, ideal, escala)}</div>
+      <div class="etq"><b>${d.fecha.getDate()}</b>${INICIAL[d.dow]}</div>
+    </div>`).join('');
+
+  const alertas = r.alertas.length
+    ? `<ul class="alertas">${r.alertas.map(a => itemAlerta(a)).join('')}</ul>`
+    : '<p class="vacio">Todos los días llegan al ideal.</p>';
+
+  const filas = dias.map((d, i) => {
+    const dif = d.trabajado != null ? d.trabajado - ideal : null;
+    return `<tr class="${d.estado}${d.dow === 1 && i > 0 ? ' semana' : ''}">
+      <td>${esc(fechaCorta(d))}</td>
+      <td>${d.entrada ? d.entrada.slice(0, 5) : ''}</td>
+      <td>${d.salida ? d.salida.slice(0, 5) : ''}</td>
+      <td class="num">${d.circular ? `+${d.minutosCircular} min` : ''}</td>
+      <td class="num">${d.estado === 'mision' ? fmt(ideal) : d.trabajado != null ? fmt(d.trabajado) : ''}</td>
+      <td class="num ${dif == null ? '' : d.estado === 'critico' ? 'neg' : d.estado === 'bajo' ? 'amb' : 'pos'}">${dif == null ? '' : conSigno(dif)}</td>
+      <td><i style="background:${COLOR[d.estado]}"></i>${esc(d.feriado || d.otraMinuta || ETIQUETA[d.estado])}</td>
+    </tr>`;
+  }).join('');
+
+  const pendientes = r.rojos + r.ambar;
+  const cuenta = estado => dias.filter(d => d.estado === estado).length;
+  const conteo = [
+    ['ok', 'ok', 'en verde'], ['bajo', 'bajo', 'en amarillo'], ['critico', 'critico', 'en rojo'], ['mision', 'mision', 'de misión'],
+  ].map(([estado, color, texto]) => {
+    const n = cuenta(estado);
+    return `<li class="${n ? '' : 'cero'}"><i style="background:${COLOR[color]}"></i>${n} ${texto}</li>`;
+  }).join('');
+
+  $('resultado').innerHTML = `
+    <section class="encabezado">
+      <div>
+        <p class="mes">${esc(mes)}</p>
+        <p class="saldo ${r.saldo >= 0 ? 'pos' : 'neg'}">${conSigno(r.saldo)}</p>
+        <p class="detalle-saldo">${r.saldo >= 0 ? 'por encima' : 'por debajo'} del ideal del mes</p>
+        <ul class="conteo">${conteo}</ul>
+      </div>
+      <dl class="cifras">
+        <div><dt>Días exigidos</dt><dd>${r.diasExigidos}</dd></div>
+        <div><dt>Requerido</dt><dd>${fmt(r.requerido)}</dd></div>
+        <div><dt>Cumplido</dt><dd>${fmt(r.cumplido)}</dd></div>
+      </dl>
+    </section>
+
+    <h2>Horas por día</h2>
+    <div class="grafico-marco">
+      <div class="grafico">
+        ${columnas}
+        <div class="linea" style="bottom:${bottom(ideal)}"><span>${fmt(ideal)}</span></div>
+        <div class="linea piso" style="bottom:${bottom(piso)}"><span>${fmt(piso)}</span></div>
+      </div>
+    </div>
+    <ul class="leyenda">
+      <li><i class="l-ok"></i>Ideal o más</li>
+      <li><i class="l-bajo"></i>Entre el mínimo y el ideal</li>
+      <li><i class="l-critico"></i>Bajo el mínimo</li>
+      <li><i class="l-circ"></i>Minutos de circular</li>
+      <li><i class="l-mision"></i>Misión de servicio</li>
+      <li><i class="l-sin"></i>Sin registro</li>
+    </ul>
+
+    <h2>Para revisar <span>${pendientes ? `${r.rojos} en rojo · ${r.ambar} en amarillo` : 'nada pendiente'}</span></h2>
+    ${alertas}
+
+    <h2>Detalle</h2>
+    <div class="tabla-marco">
+      <table>
+        <thead><tr><th>Día</th><th>Entrada</th><th>Salida</th><th class="num">Circular</th><th class="num">Horas</th><th class="num">Diferencia</th><th>Estado</th></tr></thead>
+        <tbody>${filas}</tbody>
+      </table>
+    </div>`;
+
+  const f = dias[0].fecha;
+  claveActual = `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}`;
+  if (!nuevo) return true;
+  $('carga').open = false;
+  localStorage.setItem(CLAVE, JSON.stringify({ ...leerGuardado(), [claveActual]: texto }));
+  cargarMeses(claveActual);
+  return true;
+}
+
+function cargarMeses(seleccionado = '') {
+  const meses = Object.keys(leerGuardado()).sort().reverse();
+  $('meses').innerHTML = '<option value="">—</option>' +
+    meses.map(m => `<option value="${m}" ${m === seleccionado ? 'selected' : ''}>${esc(nombreMes(m))}</option>`).join('');
+}
+
+const mesesElegidos = () => [...document.querySelectorAll('#selector-meses input:checked')].map(i => i.value);
+
+function cargarSelector() {
+  const previos = new Set(mesesElegidos());
+  const primera = !document.querySelector('#selector-meses input');
+  const claves = Object.keys(leerGuardado()).sort();
+  $('selector-meses').innerHTML = '<legend>Meses a incluir</legend>' + (claves.length
+    ? claves.map(c => `<label><input type="checkbox" value="${c}" ${primera || previos.has(c) ? 'checked' : ''}>${esc(nombreMes(c))}</label>`).join('')
+    : '<span>No hay meses guardados. Analizá un mes primero.</span>');
+}
+
+function pintarReporte() {
+  const ideal = idealActual();
+  const piso = pisoActual();
+  const guardado = leerGuardado();
+  const meses = mesesElegidos().map(clave => ({ clave, ...resumir(parsear(guardado[clave], ideal, piso), ideal, piso, guardado[clave]) }));
+  if (!meses.length) { $('reporte-contenido').innerHTML = '<p>Elegí al menos un mes.</p>'; return; }
+
+  const suma = campo => meses.reduce((s, m) => s + m[campo], 0);
+  const saldo = suma('saldo');
+  const rojos = suma('rojos');
+  const ambar = suma('ambar');
+
+  const filas = meses.map(m => `<tr>
+      <td class="mes">${esc(nombreMes(m.clave))}</td>
+      <td class="num">${m.diasExigidos}</td>
+      <td class="num">${fmt(m.requerido)}</td>
+      <td class="num">${fmt(m.cumplido)}</td>
+      <td class="num ${m.saldo < 0 ? 'neg' : 'pos'}">${conSigno(m.saldo)}</td>
+      <td class="num">${m.rojos}</td>
+      <td class="num">${m.ambar}</td>
+    </tr>`).join('');
+
+  const alertas = meses.flatMap(m => m.alertas.map(a => ({ ...a, mes: m.clave })));
+  const lista = alertas.length
+    ? `<ul class="alertas">${alertas.map(a => itemAlerta(a, true)).join('')}</ul>`
+    : '<p class="vacio">Todos los días llegan al ideal en los meses elegidos.</p>';
+
+  $('reporte-contenido').innerHTML = `
+    <section class="encabezado">
+      <div>
+        <p class="mes" style="text-transform:none">${plural(meses.length, 'mes', 'meses')} · ideal ${fmt(ideal)} · mínimo ${fmt(piso)}</p>
+        <p class="saldo ${saldo >= 0 ? 'pos' : 'neg'}">${conSigno(saldo)}</p>
+        <p class="detalle-saldo">saldo acumulado</p>
+      </div>
+    </section>
+    <h2>Por mes</h2>
+    <div class="tabla-marco"><table>
+      <thead><tr><th>Mes</th><th class="num">Días exigidos</th><th class="num">Requerido</th><th class="num">Cumplido</th><th class="num">Saldo</th><th class="num">En rojo</th><th class="num">En amarillo</th></tr></thead>
+      <tbody>${filas}</tbody>
+      <tfoot><tr><td>Total</td><td class="num">${suma('diasExigidos')}</td><td class="num">${fmt(suma('requerido'))}</td><td class="num">${fmt(suma('cumplido'))}</td><td class="num ${saldo < 0 ? 'neg' : 'pos'}">${conSigno(saldo)}</td><td class="num">${rojos}</td><td class="num">${ambar}</td></tr></tfoot>
+    </table></div>
+    <h2>Para revisar <span>${rojos + ambar ? `${rojos} en rojo · ${ambar} en amarillo` : 'nada pendiente'}</span></h2>
+    ${lista}`;
+}
+
+function repintar() {
+  if (!$('reporte').hidden) pintarReporte();
+  else if (claveActual) pintar(leerGuardado()[claveActual], false);
+}
+
+function alternarVista() {
+  const abrir = $('reporte').hidden;
+  $('reporte').hidden = !abrir;
+  $('vista-mes').hidden = abrir;
+  $('ver-reporte').textContent = abrir ? 'Volver' : 'Reporte';
+  if (abrir) { cargarSelector(); pintarReporte(); }
+}
+
+function exportar() {
+  const respaldo = JSON.stringify({ meses: leerGuardado(), prefs: leerPrefs() }, null, 2);
+  const enlace = Object.assign(document.createElement('a'), {
+    href: URL.createObjectURL(new Blob([respaldo], { type:'application/json' })),
+    download: `asistencia-respaldo-${new Date().toISOString().slice(0, 10)}.json`,
+  });
+  enlace.click();
+  URL.revokeObjectURL(enlace.href);
+}
+
+async function importar(archivo) {
+  let datos;
+  try { datos = JSON.parse(await archivo.text()); } catch { datos = null; }
+  if (!datos || !datos.meses) { alert('El archivo no es un respaldo de esta herramienta.'); return; }
+  localStorage.setItem(CLAVE, JSON.stringify({ ...leerGuardado(), ...datos.meses }));
+  cargarMeses();
+  if (!$('reporte').hidden) { cargarSelector(); pintarReporte(); }
+  alert(`Se importaron ${plural(Object.keys(datos.meses).length, 'mes', 'meses')}.`);
+}
+
+const prefs = leerPrefs();
+if (prefs.ideal) $('ideal').value = prefs.ideal;
+if (prefs.piso) $('piso').value = prefs.piso;
+const marcarUnidad = () => document.querySelectorAll('#unidad button')
+  .forEach(b => b.setAttribute('aria-pressed', String(b.dataset.u === unidad)));
+if (prefs.unidad) unidad = prefs.unidad;
+marcarUnidad();
+
+for (const [id, porDefecto] of [['ideal', '07:15'], ['piso', '06:00']]) {
+  $(id).onchange = () => {
+    if (!/^\d{1,2}:\d{2}$/.test($(id).value.trim())) $(id).value = porDefecto;
+    $(id).value = $(id).value.trim();
+    guardarPrefs();
+    repintar();
+  };
+}
+document.querySelectorAll('#unidad button').forEach(b => {
+  b.onclick = () => { unidad = b.dataset.u; marcarUnidad(); guardarPrefs(); repintar(); };
+});
+$('analizar').onclick = () => { if (pintar($('texto').value)) $('texto').value = ''; };
+$('meses').onchange = e => {
+  if (!e.target.value) return;
+  $('carga').open = false;
+  pintar(leerGuardado()[e.target.value], false);
+};
+$('ver-reporte').onclick = alternarVista;
+$('selector-meses').onchange = pintarReporte;
+$('imprimir').onclick = () => window.print();
+$('exportar').onclick = () => { $('menu').open = false; exportar(); };
+$('importar').onclick = () => { $('menu').open = false; $('archivo').click(); };
+$('archivo').onchange = e => { if (e.target.files[0]) importar(e.target.files[0]); e.target.value = ''; };
+$('vaciar').onclick = () => {
+  $('menu').open = false;
+  if (!confirm('¿Borrar todos los meses guardados?')) return;
+  localStorage.removeItem(CLAVE);
+  claveActual = '';
+  cargarMeses();
+};
+document.addEventListener('click', e => { if (!$('menu').contains(e.target)) $('menu').open = false; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('menu').open = false; });
+cargarMeses();
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
