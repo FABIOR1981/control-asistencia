@@ -65,7 +65,7 @@
   h2 span { color:var(--apagado); font-weight:500; }
 
   .grafico-marco { overflow-x:auto; padding-bottom:4px; }
-  .grafico { position:relative; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:6px; min-width:640px; }
+  .grafico { position:relative; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:6px; min-width:640px; padding-right:46px; }
   .col { display:flex; flex-direction:column; }
   .col.semana { margin-left:12px; }
   .valor { position:absolute; left:-4px; right:-4px; text-align:center; font-size:11px; font-weight:600; line-height:1; white-space:nowrap; }
@@ -233,7 +233,11 @@
 //#logica-inicio
 const DIAS = { lun:1, mar:2, mie:3, mié:3, jue:4, vie:5, sab:6, sáb:6, dom:0 };
 const RE_FECHA = /^\s*(Lun|Mar|Mie|Mié|Jue|Vie|Sab|Sáb|Dom)\.?\s+(\d{1,2})\/(\d{1,2})\/(\d{4})/i;
-const RE_FERIADO = /\bd[ií]a\b|feriado|navidad|carnaval|turismo|reyes|a[ñn]o nuevo|natalicio|batalla|asamblea|independencia|constituci[oó]n|descubrimiento|semana|pascua|trabajador/i;
+const RE_FERIADO = /\bd[ií]a\b|feriado|licencia|franco|navidad|carnaval|turismo|reyes|a[ñn]o nuevo|natalicio|batalla|asamblea|independencia|constituci[oó]n|descubrimiento|semana|pascua|trabajador/i;
+
+// Minutas que suman minutos al día (columna «Minutos» de la web)
+const RE_EXTRA = /Circular\s*06\/98|Corte de Tareas|Salida Fuera de Horario/gi;
+const RE_MISION = /Misi[oó]n de Servicio/gi;
 
 let unidad = 'hm';
 
@@ -264,31 +268,43 @@ function parsear(texto, ideal, piso, hoy = new Date()) {
     const [entrada, salida] = marcas.length >= 2 ? marcas : [marcas[0], null];
     const totalWeb = resto.match(/(\d{1,2})h(\d{2})m/);
     const mision = /Misi[oó]n de Servicio/i.test(resto);
-    const circular = /Circular\s*06\/98/i.test(resto);
-    const minutosCircular = circular ? +(campos.find(c => /^\d{1,3}$/.test(c)) || 0) : 0;
+    const extras = resto.match(RE_EXTRA) || [];
+    const minutosExtra = extras.length
+      ? campos.filter(c => /^\d{1,3}(?:\s\d{1,3})*$/.test(c)).flatMap(c => c.split(/\s/)).reduce((t, n) => t + +n, 0)
+      : 0;
     const jornadaCompleta = /Toda la jornada/i.test(resto);
-    const marca = (resto.match(/Toda la jornada|Fin de Jornada|Inicio de Jornada/i) || [''])[0];
-    const minuta = mision || circular ? null
-      : campos.find(c => !/^\d|^Casa|^Bio|jornada/i.test(c)) || null;
+    const marca = (resto.match(/Toda la jornada|Fin de Jornada|Inicio de Jornada|Comienzo de Jornada/i) || [''])[0];
+    const minuta = campos.map(c => c.replace(RE_EXTRA, '').replace(RE_MISION, '').trim())
+      .find(c => c && !/^[\d?]|^Casa|^Bio|jornada/i.test(c)) || null;
     const feriado = minuta && RE_FERIADO.test(minuta) ? minuta : null;
     const otraMinuta = minuta && !feriado ? minuta : null;
 
-    const dia = { fecha, dow, entrada, salida, mision, circular, minutosCircular, marca, feriado, otraMinuta, notas: [] };
+    const dia = { fecha, dow, entrada, salida, mision, extras, minutosExtra, marca, feriado, otraMinuta, notas: [] };
     const laborable = dow >= 1 && dow <= 5 && !feriado;
     dia.exigido = laborable && fecha <= hoy && !(otraMinuta && !entrada);
 
     if (otraMinuta) dia.notas.push(`Minuta sin reconocer: ${otraMinuta}`);
+    if (campos.includes('?')) {
+      dia.sinTotalWeb = true;
+      dia.notas.push('La web no calculó el total del día: revisá las marcas');
+    }
+    if (entrada && salida) dia.trabajado = hora(salida) - hora(entrada) + (feriado ? 0 : minutosExtra);
 
-    if (mision && jornadaCompleta && !entrada) {
+    if (mision && (entrada || jornadaCompleta)) {
+      // La misión completa la jornada: con marcas se acredita al menos el ideal
       dia.estado = 'mision';
-      dia.acreditado = ideal;
+      dia.acreditado = Math.max(ideal, dia.trabajado || 0);
+    } else if (mision) {
+      dia.estado = 'revisar';
+      dia.acreditado = 0;
+      dia.notas.push('Misión sin marcas y sin «Toda la jornada»: revisar');
     } else if (entrada && salida) {
-      dia.trabajado = hora(salida) - hora(entrada) + minutosCircular;
       dia.acreditado = dia.trabajado;
       dia.estado = dia.trabajado >= ideal ? 'ok' : dia.trabajado >= piso ? 'bajo' : 'critico';
-      if (mision) dia.notas.push('Misión parcial: revisar');
-      if (totalWeb && aMin(+totalWeb[1], +totalWeb[2]) !== dia.trabajado)
+      if (totalWeb && aMin(+totalWeb[1], +totalWeb[2]) !== dia.trabajado) {
+        dia.difiereWeb = true;
         dia.notas.push(`La web indica ${totalWeb[1]}:${totalWeb[2]} y el cálculo da ${fmt(dia.trabajado)}`);
+      }
     } else if (entrada) {
       dia.estado = 'marca';
       dia.acreditado = 0;
@@ -298,6 +314,9 @@ function parsear(texto, ideal, piso, hoy = new Date()) {
     } else if (otraMinuta) {
       dia.estado = 'revisar';
       dia.acreditado = 0;
+    } else if (/Corte de Tareas/i.test(resto) && minutosExtra) {
+      dia.estado = 'corte';
+      dia.acreditado = minutosExtra;
     } else if (laborable) {
       dia.estado = fecha > hoy ? 'pendiente' : 'sinreg';
       dia.acreditado = 0;
@@ -309,6 +328,39 @@ function parsear(texto, ideal, piso, hoy = new Date()) {
   return dias;
 }
 
+// La web arma «Total del mes» sumando solo las semanas cerradas con domingo: se controla semana a semana.
+function controlSemanas(texto, dias) {
+  const porFecha = new Map(dias.map(d => [d.fecha.getTime(), d]));
+  const corto = d => `${d.fecha.getDate()}/${d.fecha.getMonth() + 1}`;
+  const suma = lista => lista.reduce((t, d) => t + (d.trabajado || 0), 0);
+  const alertas = [];
+  let semana = [];
+  let hayTotales = false;
+
+  for (const linea of texto.split(/\r?\n/)) {
+    const f = linea.match(RE_FECHA);
+    if (f) {
+      const d = porFecha.get(new Date(+f[4], +f[3] - 1, +f[2]).getTime());
+      if (d) semana.push(d);
+      continue;
+    }
+    const t = linea.match(/Total semanal.*?(\d+)h(\d{2})m/i);
+    if (!t) continue;
+    hayTotales = true;
+    const web = aMin(+t[1], +t[2]);
+    const dudosa = semana.some(d => d.difiereWeb || d.sinTotalWeb);
+    if (semana.length && web !== suma(semana) && !dudosa)
+      alertas.push({ d: null, nivel: 'nota', texto: `Semana del ${corto(semana[0])} al ${corto(semana.at(-1))}: la web suma ${fmt(web)} y el cálculo da ${fmt(suma(semana))}` });
+    semana = [];
+  }
+
+  if (hayTotales && suma(semana) > 0) {
+    const dias_ = semana.length === 1 ? `el día ${corto(semana[0])}` : `los días ${corto(semana[0])} al ${corto(semana.at(-1))}`;
+    alertas.push({ d: null, nivel: 'nota', texto: `La web no suma en «Total del mes» ${dias_} (${fmt(suma(semana))}): el total real del mes es ${fmt(suma(dias))}` });
+  }
+  return alertas;
+}
+
 function resumir(dias, ideal, piso, texto = '') {
   const exigidos = dias.filter(d => d.exigido);
   const requerido = exigidos.length * ideal;
@@ -318,22 +370,17 @@ function resumir(dias, ideal, piso, texto = '') {
   for (const d of dias) {
     if (d.estado === 'critico') alertas.push({ d, nivel: 'rojo', texto: `Por debajo del mínimo de ${fmt(piso)}: hizo ${fmt(d.trabajado)}` });
     if (d.estado === 'bajo') alertas.push({ d, nivel: 'ambar', texto: `Faltan ${fmt(ideal - d.trabajado)} para ${fmt(ideal)} (hizo ${fmt(d.trabajado)})` });
+    if (d.estado === 'corte' && d.acreditado < ideal) alertas.push({ d, nivel: 'ambar', texto: `El corte de tareas cubre ${fmt(d.acreditado)} de ${fmt(ideal)}` });
     if (d.estado === 'marca') alertas.push({ d, nivel: 'rojo', texto: 'Marca incompleta: falta entrada o salida' });
     if (d.estado === 'sinreg') alertas.push({ d, nivel: 'rojo', texto: 'Día laborable sin registro ni justificación' });
     d.notas.forEach(t => alertas.push({ d, nivel: 'nota', texto: t }));
   }
-
-  const totalWeb = texto.match(/Total del mes:?\s*(\d+)h(\d{2})m/i);
-  if (totalWeb) {
-    const web = aMin(+totalWeb[1], +totalWeb[2]);
-    const calculado = dias.reduce((s, d) => s + (d.trabajado || 0), 0);
-    if (web !== calculado)
-      alertas.push({ d: null, nivel: 'nota', texto: `El total del mes en la web es ${fmt(web)} y el cálculo da ${fmt(calculado)}: revisá que esté pegada la tabla completa` });
-  }
+  alertas.push(...controlSemanas(texto, dias));
 
   const cuenta = nivel => alertas.filter(a => a.nivel === nivel).length;
   return { requerido, cumplido, saldo: cumplido - requerido, diasExigidos: exigidos.length, alertas, rojos: cuenta('rojo'), ambar: cuenta('ambar') };
 }
+
 function ficha(texto) {
   const campo = re => (texto.match(re) || [, ''])[1].trim();
   return { nombre: campo(/Nombre:\s*(.+)/i), carpeta: campo(/carpeta:\s*(.+)/i), oficina: campo(/Oficina:\s*(.+)/i) };
@@ -346,8 +393,8 @@ const fechaCorta = d => d.fecha.toLocaleDateString('es-UY', { weekday:'short', d
 const conSigno = n => (n > 0 ? '+' : '') + fmt(n);
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 const INICIAL = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
-const ETIQUETA = { ok:'Cumple', bajo:'Bajo lo ideal', critico:'Bajo el mínimo', mision:'Misión de servicio', feriado:'Feriado', marca:'Marca incompleta', sinreg:'Sin registro', pendiente:'Pendiente', revisar:'Revisar' };
-const COLOR = { ok:'var(--ok)', bajo:'var(--aviso)', critico:'var(--falta)', mision:'var(--mision)', marca:'var(--falta)', sinreg:'var(--falta)', feriado:'var(--linea)', pendiente:'var(--linea)', revisar:'var(--mision)' };
+const ETIQUETA = { ok:'Cumple', bajo:'Bajo lo ideal', critico:'Bajo el mínimo', mision:'Misión de servicio', corte:'Corte de tareas', feriado:'Feriado', marca:'Marca incompleta', sinreg:'Sin registro', pendiente:'Pendiente', revisar:'Revisar' };
+const COLOR = { ok:'var(--ok)', bajo:'var(--aviso)', critico:'var(--falta)', mision:'var(--mision)', corte:'var(--mision)', marca:'var(--falta)', sinreg:'var(--falta)', feriado:'var(--linea)', pendiente:'var(--linea)', revisar:'var(--mision)' };
 const CLAVE = 'control-asistencia';
 const CLAVE_PREFS = 'control-asistencia-prefs';
 
@@ -371,22 +418,28 @@ function itemAlerta(a, conMes) {
 
 function dibujarBarra(d, ideal, escala) {
   const pct = v => Math.max(0, Math.min(100, v / escala * 100));
-  if (d.estado === 'mision') return `<div class="barra mision" style="height:${pct(ideal)}%"></div>`;
+  if (d.estado === 'mision' || d.estado === 'corte') {
+    const trabajado = d.trabajado || 0;
+    const total = Math.max(ideal, trabajado, d.acreditado);
+    const propio = trabajado ? `<span style="flex:${trabajado};background:var(--mision)"></span>` : '';
+    return `<div class="barra mision" style="height:${pct(total)}%">${propio}<span style="flex:${Math.max(total - trabajado, 0)}"></span></div>`;
+  }
   if (d.estado === 'sinreg') return `<div class="hueco sinreg" style="height:${pct(ideal)}%"></div>`;
   if (d.estado === 'marca') return '<div class="barra marca" style="height:8%"></div>';
   if (d.trabajado == null) return '<div class="punto"></div>';
 
-  const base = d.trabajado - d.minutosCircular;
+  const base = d.trabajado - d.minutosExtra;
   const faltante = d.estado !== 'ok'
     ? `<div class="hueco ${d.estado}" style="bottom:${pct(d.trabajado)}%;height:${pct(ideal - d.trabajado)}%"></div>
        <span class="valor ${d.estado}" style="bottom:calc(${pct(ideal)}% + 5px)">${fmt(d.trabajado)}</span>` : '';
-  const circ = d.minutosCircular ? `<span class="circ" style="flex:${d.minutosCircular}"></span>` : '';
+  const circ = d.minutosExtra ? `<span class="circ" style="flex:${d.minutosExtra}"></span>` : '';
   return `${faltante}<div class="barra ${d.estado}" style="height:${pct(d.trabajado)}%"><span class="base" style="flex:${base}"></span>${circ}</div>`;
 }
 
 function detalleDia(d) {
-  if (d.estado === 'mision') return 'Misión de servicio';
-  if (d.entrada && d.salida) return `${d.entrada.slice(0, 5)}–${d.salida.slice(0, 5)}${d.circular ? ` + ${d.minutosCircular} min circular` : ''} · ${fmt(d.trabajado)}`;
+  if (d.estado === 'corte') return 'Corte de tareas';
+  if (d.estado === 'mision' && d.trabajado == null) return 'Misión de servicio';
+  if (d.entrada && d.salida) return `${d.entrada.slice(0, 5)}–${d.salida.slice(0, 5)}${d.minutosExtra ? ` + ${d.minutosExtra} min` : ''} · ${fmt(d.trabajado)}${d.mision ? ' + misión' : ''}`;
   return d.feriado || d.otraMinuta || ETIQUETA[d.estado];
 }
 
@@ -414,13 +467,15 @@ function pintar(texto, nuevo = true) {
     : '<p class="vacio">Todos los días llegan al ideal.</p>';
 
   const filas = dias.map((d, i) => {
-    const dif = d.trabajado != null ? d.trabajado - ideal : null;
+    const dif = d.trabajado != null && d.estado !== 'mision' ? d.trabajado - ideal : null;
+    const horas = d.estado === 'mision' || d.estado === 'corte' ? (d.trabajado != null ? `${fmt(d.trabajado)} → ${fmt(d.acreditado)}` : fmt(d.acreditado))
+      : d.trabajado != null ? fmt(d.trabajado) : '';
     return `<tr class="${d.estado}${d.dow === 1 && i > 0 ? ' semana' : ''}">
       <td>${esc(fechaCorta(d))}</td>
       <td>${d.entrada ? d.entrada.slice(0, 5) : ''}</td>
       <td>${d.salida ? d.salida.slice(0, 5) : ''}</td>
-      <td class="num">${d.circular ? `+${d.minutosCircular} min` : ''}</td>
-      <td class="num">${d.estado === 'mision' ? fmt(ideal) : d.trabajado != null ? fmt(d.trabajado) : ''}</td>
+      <td class="num">${d.minutosExtra ? `+${d.minutosExtra} min` : ''}</td>
+      <td class="num">${horas}</td>
       <td class="num ${dif == null ? '' : d.estado === 'critico' ? 'neg' : d.estado === 'bajo' ? 'amb' : 'pos'}">${dif == null ? '' : conSigno(dif)}</td>
       <td><i style="background:${COLOR[d.estado]}"></i>${esc(d.feriado || d.otraMinuta || ETIQUETA[d.estado])}</td>
     </tr>`;
@@ -429,9 +484,9 @@ function pintar(texto, nuevo = true) {
   const pendientes = r.rojos + r.ambar;
   const cuenta = estado => dias.filter(d => d.estado === estado).length;
   const conteo = [
-    ['ok', 'ok', 'en verde'], ['bajo', 'bajo', 'en amarillo'], ['critico', 'critico', 'en rojo'], ['mision', 'mision', 'de misión'],
+    ['ok', 'ok', 'en verde'], ['bajo', 'bajo', 'en amarillo'], ['critico', 'critico', 'en rojo'], ['mision', 'mision', 'de misión o corte'],
   ].map(([estado, color, texto]) => {
-    const n = cuenta(estado);
+    const n = estado === 'mision' ? cuenta('mision') + cuenta('corte') : cuenta(estado);
     return `<li class="${n ? '' : 'cero'}"><i style="background:${COLOR[color]}"></i>${n} ${texto}</li>`;
   }).join('');
 
@@ -462,8 +517,8 @@ function pintar(texto, nuevo = true) {
       <li><i class="l-ok"></i>Ideal o más</li>
       <li><i class="l-bajo"></i>Entre el mínimo y el ideal</li>
       <li><i class="l-critico"></i>Bajo el mínimo</li>
-      <li><i class="l-circ"></i>Minutos de circular</li>
-      <li><i class="l-mision"></i>Misión de servicio</li>
+      <li><i class="l-circ"></i>Minutos sumados (circular, corte)</li>
+      <li><i class="l-mision"></i>Misión o corte de tareas</li>
       <li><i class="l-sin"></i>Sin registro</li>
     </ul>
 
@@ -473,7 +528,7 @@ function pintar(texto, nuevo = true) {
     <h2>Detalle</h2>
     <div class="tabla-marco">
       <table>
-        <thead><tr><th>Día</th><th>Entrada</th><th>Salida</th><th class="num">Circular</th><th class="num">Horas</th><th class="num">Diferencia</th><th>Estado</th></tr></thead>
+        <thead><tr><th>Día</th><th>Entrada</th><th>Salida</th><th class="num">Minutos</th><th class="num">Horas</th><th class="num">Diferencia</th><th>Estado</th></tr></thead>
         <tbody>${filas}</tbody>
       </table>
     </div>`;
@@ -505,19 +560,19 @@ function cargarSelector() {
 }
 
 const DIA_CORTO = ['Dom.', 'Lun.', 'Mar.', 'Mie.', 'Jue.', 'Vie.', 'Sab.'];
-const ESTADO_CORTO = { ok:'Cumple', bajo:'Bajo ideal', critico:'Bajo mínimo', mision:'Misión', feriado:'Feriado', marca:'Marca inc.', sinreg:'Sin registro', pendiente:'Pendiente', revisar:'Revisar' };
-const COLUMNAS = '<colgroup><col style="width:17%"><col style="width:8%"><col style="width:8%"><col style="width:9%"><col style="width:21%"><col style="width:14%"><col style="width:6%"><col style="width:8%"><col style="width:9%"></colgroup>';
-const minutaDe = d => [d.mision && 'Misión de Servicio', d.circular && 'Circular 06/98', d.feriado, d.otraMinuta].filter(Boolean).join(' + ');
+const ESTADO_CORTO = { ok:'Cumple', bajo:'Bajo ideal', critico:'Bajo mínimo', mision:'Misión', corte:'Corte', feriado:'Feriado', marca:'Marca inc.', sinreg:'Sin registro', pendiente:'Pendiente', revisar:'Revisar' };
+const COLUMNAS = '<colgroup><col style="width:15%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:22%"><col style="width:16%"><col style="width:6%"><col style="width:8%"><col style="width:9%"></colgroup>';
+const minutaDe = d => [d.mision && 'Misión de Servicio', ...d.extras, d.feriado, d.otraMinuta].filter(Boolean).join(' + ');
 
 function filaDia(d, ideal) {
-  const dif = d.trabajado != null ? d.trabajado - ideal : null;
-  const total = d.trabajado != null ? fmt(d.trabajado) : d.estado === 'mision' ? `<span class="apag">(${fmt(ideal)})</span>` : '';
+  const dif = d.trabajado != null && d.estado !== 'mision' ? d.trabajado - ideal : null;
+  const total = d.trabajado != null ? fmt(d.trabajado) : d.estado === 'mision' || d.estado === 'corte' ? `<span class="apag">(${fmt(d.acreditado)})</span>` : '';
   return `<tr class="${d.estado}">
     <td>${DIA_CORTO[d.dow]} ${d.fecha.getDate()}/${d.fecha.getMonth() + 1}/${d.fecha.getFullYear()}</td>
     <td>${d.entrada ? d.entrada.slice(0, 5) : ''}</td><td>${d.salida ? d.salida.slice(0, 5) : ''}</td>
     <td class="num">${total}</td>
-    <td>${esc(minutaDe(d))}</td><td>${esc(d.marca)}</td>
-    <td class="num">${d.circular ? d.minutosCircular : ''}</td>
+    <td title="${esc(minutaDe(d))}">${esc(minutaDe(d))}</td><td>${esc(d.marca)}</td>
+    <td class="num">${d.minutosExtra || ''}</td>
     <td class="num ${dif == null ? '' : dif < 0 ? 'neg' : 'pos'}">${dif == null ? '' : conSigno(dif)}</td>
     <td>${ESTADO_CORTO[d.estado]}</td>
   </tr>`;
@@ -558,8 +613,8 @@ function hojaMes(clave, texto, ideal, piso) {
   const totalMarcas = dias.reduce((s, d) => s + (d.trabajado || 0), 0);
   const visibles = r.alertas.slice(0, 8);
   const resto = r.alertas.length - visibles.length;
-  const conteo = [['ok', 'verde'], ['bajo', 'amarillo'], ['critico', 'rojo'], ['mision', 'misión']]
-    .map(([e, t]) => `<li class="${cuenta(e) ? '' : 'cero'}"><i style="background:${COLOR[e]}"></i>${cuenta(e)} ${t}</li>`).join('');
+  const conteo = [['ok', 'verde'], ['bajo', 'amarillo'], ['critico', 'rojo'], ['mision', 'misión o corte']]
+    .map(([e, t]) => { const n = e === 'mision' ? cuenta('mision') + cuenta('corte') : cuenta(e); return `<li class="${n ? '' : 'cero'}"><i style="background:${COLOR[e]}"></i>${n} ${t}</li>`; }).join('');
 
   return `<article class="hoja">
     <header class="hoja-cab">
@@ -587,7 +642,7 @@ function hojaMes(clave, texto, ideal, piso) {
     </table>
     <h3>Para revisar</h3>
     ${visibles.length ? `<ul class="alertas">${visibles.map(a => itemAlerta(a)).join('')}</ul>${resto > 0 ? `<p class="apag">y ${resto} más</p>` : ''}` : '<p class="vacio">Todos los días llegan al ideal.</p>'}
-    <footer class="hoja-pie"><span>Total semanal y del mes: horas por marcas. Las misiones se acreditan al ideal.</span><span>Generado el ${new Date().toLocaleDateString('es-UY')}</span></footer>
+    <footer class="hoja-pie"><span>Totales por marcas; el total del mes incluye todos los días. Misión y corte de tareas completan la jornada.</span><span>Generado el ${new Date().toLocaleDateString('es-UY')}</span></footer>
   </article>`;
 }
 
