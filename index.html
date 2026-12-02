@@ -276,7 +276,8 @@ function parsear(texto, ideal, piso, hoy = new Date()) {
     const marca = (resto.match(/Toda la jornada|Fin de Jornada|Inicio de Jornada|Comienzo de Jornada/i) || [''])[0];
     const minuta = campos.map(c => c.replace(RE_EXTRA, '').replace(RE_MISION, '').trim())
       .find(c => c && !/^[\d?]|^Casa|^Bio|jornada/i.test(c)) || null;
-    const feriado = minuta && RE_FERIADO.test(minuta) ? minuta : null;
+    const corteSinMarcas = /Corte de Tareas/i.test(resto) && !entrada;
+    const feriado = corteSinMarcas ? 'Corte de Tareas' : minuta && RE_FERIADO.test(minuta) ? minuta : null;
     const otraMinuta = minuta && !feriado ? minuta : null;
 
     const dia = { fecha, dow, entrada, salida, mision, extras, minutosExtra, marca, feriado, otraMinuta, notas: [] };
@@ -314,9 +315,6 @@ function parsear(texto, ideal, piso, hoy = new Date()) {
     } else if (otraMinuta) {
       dia.estado = 'revisar';
       dia.acreditado = 0;
-    } else if (/Corte de Tareas/i.test(resto) && minutosExtra) {
-      dia.estado = 'corte';
-      dia.acreditado = minutosExtra;
     } else if (laborable) {
       dia.estado = fecha > hoy ? 'pendiente' : 'sinreg';
       dia.acreditado = 0;
@@ -370,7 +368,6 @@ function resumir(dias, ideal, piso, texto = '') {
   for (const d of dias) {
     if (d.estado === 'critico') alertas.push({ d, nivel: 'rojo', texto: `Por debajo del mínimo de ${fmt(piso)}: hizo ${fmt(d.trabajado)}` });
     if (d.estado === 'bajo') alertas.push({ d, nivel: 'ambar', texto: `Faltan ${fmt(ideal - d.trabajado)} para ${fmt(ideal)} (hizo ${fmt(d.trabajado)})` });
-    if (d.estado === 'corte' && d.acreditado < ideal) alertas.push({ d, nivel: 'ambar', texto: `El corte de tareas cubre ${fmt(d.acreditado)} de ${fmt(ideal)}` });
     if (d.estado === 'marca') alertas.push({ d, nivel: 'rojo', texto: 'Marca incompleta: falta entrada o salida' });
     if (d.estado === 'sinreg') alertas.push({ d, nivel: 'rojo', texto: 'Día laborable sin registro ni justificación' });
     d.notas.forEach(t => alertas.push({ d, nivel: 'nota', texto: t }));
@@ -393,8 +390,8 @@ const fechaCorta = d => d.fecha.toLocaleDateString('es-UY', { weekday:'short', d
 const conSigno = n => (n > 0 ? '+' : '') + fmt(n);
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 const INICIAL = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
-const ETIQUETA = { ok:'Cumple', bajo:'Bajo lo ideal', critico:'Bajo el mínimo', mision:'Misión de servicio', corte:'Corte de tareas', feriado:'Feriado', marca:'Marca incompleta', sinreg:'Sin registro', pendiente:'Pendiente', revisar:'Revisar' };
-const COLOR = { ok:'var(--ok)', bajo:'var(--aviso)', critico:'var(--falta)', mision:'var(--mision)', corte:'var(--mision)', marca:'var(--falta)', sinreg:'var(--falta)', feriado:'var(--linea)', pendiente:'var(--linea)', revisar:'var(--mision)' };
+const ETIQUETA = { ok:'Cumple', bajo:'Bajo lo ideal', critico:'Bajo el mínimo', mision:'Misión de servicio', feriado:'Feriado', marca:'Marca incompleta', sinreg:'Sin registro', pendiente:'Pendiente', revisar:'Revisar' };
+const COLOR = { ok:'var(--ok)', bajo:'var(--aviso)', critico:'var(--falta)', mision:'var(--mision)', marca:'var(--falta)', sinreg:'var(--falta)', feriado:'var(--linea)', pendiente:'var(--linea)', revisar:'var(--mision)' };
 const CLAVE = 'control-asistencia';
 const CLAVE_PREFS = 'control-asistencia-prefs';
 
@@ -418,7 +415,7 @@ function itemAlerta(a, conMes) {
 
 function dibujarBarra(d, ideal, escala) {
   const pct = v => Math.max(0, Math.min(100, v / escala * 100));
-  if (d.estado === 'mision' || d.estado === 'corte') {
+  if (d.estado === 'mision') {
     const trabajado = d.trabajado || 0;
     const total = Math.max(ideal, trabajado, d.acreditado);
     const propio = trabajado ? `<span style="flex:${trabajado};background:var(--mision)"></span>` : '';
@@ -437,7 +434,6 @@ function dibujarBarra(d, ideal, escala) {
 }
 
 function detalleDia(d) {
-  if (d.estado === 'corte') return 'Corte de tareas';
   if (d.estado === 'mision' && d.trabajado == null) return 'Misión de servicio';
   if (d.entrada && d.salida) return `${d.entrada.slice(0, 5)}–${d.salida.slice(0, 5)}${d.minutosExtra ? ` + ${d.minutosExtra} min` : ''} · ${fmt(d.trabajado)}${d.mision ? ' + misión' : ''}`;
   return d.feriado || d.otraMinuta || ETIQUETA[d.estado];
@@ -468,7 +464,7 @@ function pintar(texto, nuevo = true) {
 
   const filas = dias.map((d, i) => {
     const dif = d.trabajado != null && d.estado !== 'mision' ? d.trabajado - ideal : null;
-    const horas = d.estado === 'mision' || d.estado === 'corte' ? (d.trabajado != null ? `${fmt(d.trabajado)} → ${fmt(d.acreditado)}` : fmt(d.acreditado))
+    const horas = d.estado === 'mision' ? (d.trabajado != null ? `${fmt(d.trabajado)} → ${fmt(d.acreditado)}` : fmt(d.acreditado))
       : d.trabajado != null ? fmt(d.trabajado) : '';
     return `<tr class="${d.estado}${d.dow === 1 && i > 0 ? ' semana' : ''}">
       <td>${esc(fechaCorta(d))}</td>
@@ -484,9 +480,9 @@ function pintar(texto, nuevo = true) {
   const pendientes = r.rojos + r.ambar;
   const cuenta = estado => dias.filter(d => d.estado === estado).length;
   const conteo = [
-    ['ok', 'ok', 'en verde'], ['bajo', 'bajo', 'en amarillo'], ['critico', 'critico', 'en rojo'], ['mision', 'mision', 'de misión o corte'],
+    ['ok', 'ok', 'en verde'], ['bajo', 'bajo', 'en amarillo'], ['critico', 'critico', 'en rojo'], ['mision', 'mision', 'de misión'],
   ].map(([estado, color, texto]) => {
-    const n = estado === 'mision' ? cuenta('mision') + cuenta('corte') : cuenta(estado);
+    const n = cuenta(estado);
     return `<li class="${n ? '' : 'cero'}"><i style="background:${COLOR[color]}"></i>${n} ${texto}</li>`;
   }).join('');
 
@@ -517,8 +513,8 @@ function pintar(texto, nuevo = true) {
       <li><i class="l-ok"></i>Ideal o más</li>
       <li><i class="l-bajo"></i>Entre el mínimo y el ideal</li>
       <li><i class="l-critico"></i>Bajo el mínimo</li>
-      <li><i class="l-circ"></i>Minutos sumados (circular, corte)</li>
-      <li><i class="l-mision"></i>Misión o corte de tareas</li>
+      <li><i class="l-circ"></i>Minutos sumados a las marcas</li>
+      <li><i class="l-mision"></i>Misión de servicio</li>
       <li><i class="l-sin"></i>Sin registro</li>
     </ul>
 
@@ -560,13 +556,13 @@ function cargarSelector() {
 }
 
 const DIA_CORTO = ['Dom.', 'Lun.', 'Mar.', 'Mie.', 'Jue.', 'Vie.', 'Sab.'];
-const ESTADO_CORTO = { ok:'Cumple', bajo:'Bajo ideal', critico:'Bajo mínimo', mision:'Misión', corte:'Corte', feriado:'Feriado', marca:'Marca inc.', sinreg:'Sin registro', pendiente:'Pendiente', revisar:'Revisar' };
+const ESTADO_CORTO = { ok:'Cumple', bajo:'Bajo ideal', critico:'Bajo mínimo', mision:'Misión', feriado:'Feriado', marca:'Marca inc.', sinreg:'Sin registro', pendiente:'Pendiente', revisar:'Revisar' };
 const COLUMNAS = '<colgroup><col style="width:15%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:22%"><col style="width:16%"><col style="width:6%"><col style="width:8%"><col style="width:9%"></colgroup>';
-const minutaDe = d => [d.mision && 'Misión de Servicio', ...d.extras, d.feriado, d.otraMinuta].filter(Boolean).join(' + ');
+const minutaDe = d => [...new Set([d.mision && 'Misión de Servicio', ...d.extras, d.feriado, d.otraMinuta].filter(Boolean))].join(' + ');
 
 function filaDia(d, ideal) {
   const dif = d.trabajado != null && d.estado !== 'mision' ? d.trabajado - ideal : null;
-  const total = d.trabajado != null ? fmt(d.trabajado) : d.estado === 'mision' || d.estado === 'corte' ? `<span class="apag">(${fmt(d.acreditado)})</span>` : '';
+  const total = d.trabajado != null ? fmt(d.trabajado) : d.estado === 'mision' ? `<span class="apag">(${fmt(d.acreditado)})</span>` : '';
   return `<tr class="${d.estado}">
     <td>${DIA_CORTO[d.dow]} ${d.fecha.getDate()}/${d.fecha.getMonth() + 1}/${d.fecha.getFullYear()}</td>
     <td>${d.entrada ? d.entrada.slice(0, 5) : ''}</td><td>${d.salida ? d.salida.slice(0, 5) : ''}</td>
@@ -613,8 +609,8 @@ function hojaMes(clave, texto, ideal, piso) {
   const totalMarcas = dias.reduce((s, d) => s + (d.trabajado || 0), 0);
   const visibles = r.alertas.slice(0, 8);
   const resto = r.alertas.length - visibles.length;
-  const conteo = [['ok', 'verde'], ['bajo', 'amarillo'], ['critico', 'rojo'], ['mision', 'misión o corte']]
-    .map(([e, t]) => { const n = e === 'mision' ? cuenta('mision') + cuenta('corte') : cuenta(e); return `<li class="${n ? '' : 'cero'}"><i style="background:${COLOR[e]}"></i>${n} ${t}</li>`; }).join('');
+  const conteo = [['ok', 'verde'], ['bajo', 'amarillo'], ['critico', 'rojo'], ['mision', 'misión']]
+    .map(([e, t]) => { const n = cuenta(e); return `<li class="${n ? '' : 'cero'}"><i style="background:${COLOR[e]}"></i>${n} ${t}</li>`; }).join('');
 
   return `<article class="hoja">
     <header class="hoja-cab">
@@ -642,7 +638,7 @@ function hojaMes(clave, texto, ideal, piso) {
     </table>
     <h3>Para revisar</h3>
     ${visibles.length ? `<ul class="alertas">${visibles.map(a => itemAlerta(a)).join('')}</ul>${resto > 0 ? `<p class="apag">y ${resto} más</p>` : ''}` : '<p class="vacio">Todos los días llegan al ideal.</p>'}
-    <footer class="hoja-pie"><span>Totales por marcas; el total del mes incluye todos los días. Misión y corte de tareas completan la jornada.</span><span>Generado el ${new Date().toLocaleDateString('es-UY')}</span></footer>
+    <footer class="hoja-pie"><span>Totales por marcas; el total del mes incluye todos los días. La misión completa la jornada.</span><span>Generado el ${new Date().toLocaleDateString('es-UY')}</span></footer>
   </article>`;
 }
 
